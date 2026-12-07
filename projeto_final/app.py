@@ -7,6 +7,7 @@ st.set_page_config(
 
 arq_clientes = "clientes.txt"
 arq_pets = "pets.txt"
+arq_agendamentos = "agendamentos.txt"
 
 
 def carregar_clientes():
@@ -93,24 +94,92 @@ if menu == "Cadastro":
 
 elif menu == "Agendamento":
   st.title("Agendamento de Serviços")
+  st.caption(
+      "Selecione o pet, defina data e horário e escolha os serviços desejados."
+  )
+  st.divider()
   pets = carregar_pets()
-  pet = st.selectbox("escolha o pet", pets)
-
   if not pets:
-    st.info("Cadastre pelo menos um pet ")
+    st.info(
+        "Cadastre pelo menos um pet na aba Cadastro antes de realizar um"
+        " agendamento."
+    )
+  else:
+    col1, col2 = st.columns(2, gap="large")
+    precos_base = {"Banho": 40.0,"Tosa": 35.0,"Cuidados Complementares": 20.0,"Higiene bocal": 25.0,"Consultas de rotina": 80.0,"Vacinação": 60.0,}
 
-  data = st.date_input("Digite a data do agendamento:")
-  hora = st.time_input("Digite a hora do agendamento:")
-  serviços_e = st.multiselect("Escolha os serviços estéticos",["Banho", "tosa", "Cuidados Complementares", "Higiene bocal"],)
-  serviços_v = st.multiselect("Escolha os serviços veterinarios",["Consultas de rotina","Vacinação"])
-  servicos_escolhidos = serviços_e + serviços_v
-  preço_base = {"banho":40.0,"tosa":35.0,"Cuidados Complementares":20.0,"Higiene bocal":25.0,"Consultas de rotina":80.0,"Vacinação":60.0}
-  # def calcular_valor_servico(servicos_escolhidos, port):
+    def calcular_valor_final(valor_base, porte_pet, servicos):
+      if porte_pet == "Pequeno":
+        calc = valor_base * 1.00
+      elif porte_pet == "Médio":
+        calc = valor_base * 1.30
+      elif porte_pet == "Grande":
+        calc = valor_base * 1.60
+      else:
+        calc = valor_base
+      if "Banho" in servicos and "Tosa" in servicos:
+        calc = calc * 0.90
+      return calc
 
-  if st.button("Salvar", key="btn_serviços"):
-    servicos_escolhidos = serviços_e + serviços_v
-  if not serviços_e and not serviços_v:
-    st.warning("Escolha pelo menos um serviço estético ou veterinário")
+    with col1:
+      with st.container(border=True):
+        st.subheader("Pet e horário")
+        pet = st.selectbox("Escolha o pet:", pets)
+        data = st.date_input("Data do agendamento:")
+        hora = st.time_input("Hora do agendamento:")
+    with col2:
+      with st.container(border=True):
+        st.subheader("Serviços")
+        servicos_e = st.multiselect(
+            "Serviços estéticos:",
+            ["Banho", "Tosa", "Cuidados Complementares", "Higiene bocal"],
+        )
+        servicos_v = st.multiselect(
+            "Serviços veterinários:",
+            ["Consultas de rotina", "Vacinação"],
+        )
+    servicos_escolhidos = servicos_e + servicos_v
+    porte = pet.split("|")[-1].strip() if pet else ""
+    valor_base_total = (
+        sum(precos_base.get(s, 0.0) for s in servicos_escolhidos)
+        if servicos_escolhidos
+        else 0.0
+    )
+    valor = (
+        calcular_valor_final(valor_base_total, porte, servicos_escolhidos)
+        if servicos_escolhidos
+        else 0.0
+    )
+    st.divider()
+    with st.container(border=True):
+      st.subheader("Resumo e confirmação")
+      if servicos_escolhidos:
+        st.write(f"**Porte identificado:** {porte or 'Não informado'}")
+        st.write(f"**Serviços selecionados:** {', '.join(servicos_escolhidos)}")
+        if "Banho" in servicos_escolhidos and "Tosa" in servicos_escolhidos:
+          st.info("Combo Banho + Tosa: 10% de desconto aplicado!")
+        st.success(
+            f"Valor final: R$ {valor:.2f} — se deseja confirmar o"
+            " agendamento, clique em Confirmar agendamento."
+        )
+      else:
+        st.warning("Escolha pelo menos um serviço estético ou veterinário.")
+      if st.button(
+          "Confirmar agendamento", type="primary", key="btn_confirmar_agend"
+      ):
+        if not servicos_escolhidos:
+          st.warning(
+              "Escolha pelo menos um serviço estético ou veterinário antes de"
+              " salvar."
+          )
+        else:
+          with open(arq_agendamentos, "a", encoding="utf-8") as arquivo:
+            arquivo.write(
+                f"{pet} | Data: {data} | Hora: {hora} | "
+                f"Serviços: {', '.join(servicos_escolhidos)} | "
+                f"Valor: R$ {valor:.2f}\n"
+            )
+          st.success("Agendamento salvo com sucesso!")
 
 elif menu == "Produtos":
   st.title("Venda de Produtos e Alimentos")
