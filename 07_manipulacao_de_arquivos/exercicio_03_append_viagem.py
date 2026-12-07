@@ -8,3 +8,9 @@ de despesa sem apagar o histórico anterior.
 """
 
 # TODO: Desenvolva o algoritmo abaixo:
+
+acessos_laboratorio = "acessos_laboratorio.txt"
+
+with open(acessos_laboratorio, "a", encoding = "utf-8") as arquivo:
+    for i in range(3):
+        arquivo.write("\n")
