@@ -1,4 +1,5 @@
 import os
+import pandas as pd
 import streamlit as st
 
 st.set_page_config(
@@ -7,7 +8,7 @@ st.set_page_config(
 
 arq_clientes = "clientes.txt"
 arq_pets = "pets.txt"
-arq_agendamentos = "agendamentos.txt"
+arq_produtos = "produtos.txt"
 
 
 def carregar_clientes():
@@ -24,14 +25,47 @@ def carregar_pets():
     with open(arq_pets, "r", encoding="utf-8") as arquivo:
       return [linha.strip() for linha in arquivo if linha.strip()]
 
+colunas = ["codigo", "nome", "preco", "quantidade"]
+
+def carregar_produtos():
+  if not os.path.exists(arq_produtos):
+    produtos_vazios = pd.DataFrame(columns=colunas)
+    produtos_vazios.to_csv(arq_produtos, index=False)
+    return produtos_vazios
+
+  try:
+    produtos = pd.read_csv(arq_produtos)
+  except pd.errors.EmptyDataError:
+    produtos = pd.DataFrame(columns=colunas)
+
+  # Atualiza nomes antigos do CSV sem apagar os produtos já cadastrados.
+  produtos = produtos.rename(columns={
+      "código": "codigo",
+      "preço": "preco",
+      "código:": "codigo",
+      "preço:": "preco",
+      "nome:": "nome",
+      "quantidade:": "quantidade",
+  })
+
+  for coluna in colunas:
+    if coluna not in produtos.columns:
+      produtos[coluna] = pd.Series(dtype="object")
+
+  return produtos[colunas]
+
+def salvar_produtos(produtos):
+  produtos.to_csv(arq_produtos, index=False)
+
+
 if "menu_atual" not in st.session_state:
   st.session_state.menu_atual = "Cadastro"
 
 opcoes = [
     ("Cadastro", "Cadastro"),
     ("Agendamento", "Agendamento"),
-    ("Produtos", "Produtos"),
     ("Relatório", "Relatório"),
+    ("Estoque","Estoque")
 ]
 
 with st.sidebar:
@@ -94,95 +128,63 @@ if menu == "Cadastro":
 
 elif menu == "Agendamento":
   st.title("Agendamento de Serviços")
-  st.caption(
-      "Selecione o pet, defina data e horário e escolha os serviços desejados."
-  )
-  st.divider()
   pets = carregar_pets()
   if not pets:
-    st.info(
-        "Cadastre pelo menos um pet na aba Cadastro antes de realizar um"
-        " agendamento."
-    )
+    st.info("Cadastre pelo menos um pet antes de agendar.")
   else:
-    col1, col2 = st.columns(2, gap="large")
-    precos_base = {"Banho": 40.0,"Tosa": 35.0,"Cuidados Complementares": 20.0,"Higiene bocal": 25.0,"Consultas de rotina": 80.0,"Vacinação": 60.0,}
-
-    def calcular_valor_final(valor_base, porte_pet, servicos):
-      if porte_pet == "Pequeno":
-        calc = valor_base * 1.00
-      elif porte_pet == "Médio":
-        calc = valor_base * 1.30
-      elif porte_pet == "Grande":
-        calc = valor_base * 1.60
-      else:
-        calc = valor_base
-      if "Banho" in servicos and "Tosa" in servicos:
-        calc = calc * 0.90
-      return calc
-
-    with col1:
-      with st.container(border=True):
-        st.subheader("Pet e horário")
-        pet = st.selectbox("Escolha o pet:", pets)
-        data = st.date_input("Data do agendamento:")
-        hora = st.time_input("Hora do agendamento:")
-    with col2:
-      with st.container(border=True):
-        st.subheader("Serviços")
-        servicos_e = st.multiselect(
-            "Serviços estéticos:",
-            ["Banho", "Tosa", "Cuidados Complementares", "Higiene bocal"],
-        )
-        servicos_v = st.multiselect(
-            "Serviços veterinários:",
-            ["Consultas de rotina", "Vacinação"],
-        )
-    servicos_escolhidos = servicos_e + servicos_v
-    porte = pet.split("|")[-1].strip() if pet else ""
-    valor_base_total = (
-        sum(precos_base.get(s, 0.0) for s in servicos_escolhidos)
-        if servicos_escolhidos
-        else 0.0
+    pet = st.selectbox("Escolha o pet", pets)
+    data = st.date_input("Digite a data do agendamento:")
+    hora = st.time_input("Digite a hora do agendamento:")
+    serviços_e = st.multiselect(
+        "Escolha os serviços estéticos",
+        ["Banho", "Tosa", "Cuidados Complementares", "Higiene bucal"],
     )
-    valor = (
-        calcular_valor_final(valor_base_total, porte, servicos_escolhidos)
-        if servicos_escolhidos
-        else 0.0
+    serviços_v = st.multiselect(
+        "Escolha os serviços veterinários",
+        ["Consultas de rotina", "Vacinação"],
     )
-    st.divider()
-    with st.container(border=True):
-      st.subheader("Resumo e confirmação")
-      if servicos_escolhidos:
-        st.write(f"**Porte identificado:** {porte or 'Não informado'}")
-        st.write(f"**Serviços selecionados:** {', '.join(servicos_escolhidos)}")
-        if "Banho" in servicos_escolhidos and "Tosa" in servicos_escolhidos:
-          st.info("Combo Banho + Tosa: 10% de desconto aplicado!")
-        st.success(
-            f"Valor final: R$ {valor:.2f} — se deseja confirmar o"
-            " agendamento, clique em Confirmar agendamento."
-        )
-      else:
+    if st.button("Salvar", key="btn_serviços"):
+      if not serviços_e and not serviços_v:
         st.warning("Escolha pelo menos um serviço estético ou veterinário.")
-      if st.button(
-          "Confirmar agendamento", type="primary", key="btn_confirmar_agend"
-      ):
-        if not servicos_escolhidos:
-          st.warning(
-              "Escolha pelo menos um serviço estético ou veterinário antes de"
-              " salvar."
-          )
-        else:
-          with open(arq_agendamentos, "a", encoding="utf-8") as arquivo:
-            arquivo.write(
-                f"{pet} | Data: {data} | Hora: {hora} | "
-                f"Serviços: {', '.join(servicos_escolhidos)} | "
-                f"Valor: R$ {valor:.2f}\n"
-            )
-          st.success("Agendamento salvo com sucesso!")
+      else:
+        st.success(f"Agendamento preparado para {pet} em {data} às {hora}.")
 
-elif menu == "Produtos":
-  st.title("Venda de Produtos e Alimentos")
+elif menu == "Estoque":
+  aba_cadastro, aba_vendas = st.tabs(["produtos","compras"])
+
+  with aba_cadastro:
+
+    produtos = carregar_produtos()
+
+    st.subheader("Cadastra produtos")
+
+    with st.form("Infromações do produto"):
+      codigo = st.text_input("Coloque o código do produto:")
+      nome = st.text_input("Coloque o nome do produto:")
+      preco= st.number_input("preço (R$):", min_value= 0.01, step=0.50)
+      quantidade = st.number_input("quantidade inicial:", min_value= 1, step=1 )
+
+      if st.form_submit_button("Adicionar produto"):
+        codigo = codigo.strip()
+        nome = nome.strip()
+        if codigo == "" or nome == "":
+          st.warning("cadastre o nome e código do produto")
+        elif codigo in produtos["codigo"].astype(str).values:
+          st.warning("Esse código já está cadastrado")
+        else:
+          novo_produto = {
+              "codigo": codigo,
+              "nome": nome,
+              "preco": preco,
+              "quantidade": int(quantidade),
+          }
+          produtos.loc[len(produtos)] = novo_produto
+          salvar_produtos(produtos)
+          st.success("Produto cadastrado.")
+
+    st.subheader("Produtos cadastrados")
+    st.dataframe(carregar_produtos(), hide_index=True)
+
 
 elif menu == "Relatório":
   st.title("Relatório Financeiro")
