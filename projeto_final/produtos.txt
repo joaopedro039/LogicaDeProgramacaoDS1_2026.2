@@ -1,4 +1,0 @@
-codigo,nome,preco,quantidade
-1,café,10.0,0
-1,café,5.5,50
-01,café,5.5,50

@@ -22,8 +22,14 @@ def carregar_linhas(caminho):
 
 def carregar_csv(caminho):
     if os.path.exists(caminho):
-        return pd.read_csv(caminho).to_dict(orient="records")
-    return []
+        return[]
+    try:
+        df = pd.read_csv(caminho)
+        if df.empty:
+            return[]
+        return df.dict(orient="records")
+    except pd.errors.EmptyDataError:
+        return[]
 
 
 def salvar_csv(caminho, lista):
@@ -42,29 +48,47 @@ def calcular_total(preco, quantidade, percentual_desconto=0):
     subtotal = preco * quantidade
     desconto = subtotal * percentual_desconto
     total = subtotal - desconto
+
     return subtotal, desconto, total
+
+def procurar(nome):
+    for p in st.session_state.produtos:
+        if p["nome"].strip().lower() == nome.strip().lower():
+            return p
+    return None
+
+def avisar(msg):
+    st.session_state.aviso = msg
+
+def mostraraviso():
+    if "aviso" in st.session_state:
+        st.success(st.session_state.pop("aviso"))
 
 
 PRECOS_SERVICOS = {
-    "Banho": 40.0,
-    "Tosa": 35.0,
-    "Cuidados Complementares": 20.0,
-    "Higiene bocal": 25.0,
-    "Consultas de rotina": 80.0,
-    "Vacinação": 60.0,
+    "banho": 40.0,
+    "tosa": 35.0,
+    "cuidados Complementares": 20.0,
+    "higiene bucal": 25.0,
+    "consultas de rotina": 80.0,
+    "vacinação": 60.0,
 }
 
-st.sidebar.title("🐾 Ibiapaba Petshop")
+st.sidebar.title("Ibiapaba Petshop")
 pagina = st.sidebar.radio(
     "Navegação",
     ["Cadastro", "Agendamento", "Estoque", "Produtos", "Relatório"],
 )
 
+mostraraviso()
+
 if pagina == "Cadastro":
     st.title("Cadastro de Clientes e Pets")
     st.caption("Cadastre primeiro o cliente e, em seguida, vincule o pet a ele.")
     st.divider()
+
     col1, col2 = st.columns(2, gap="large")
+
     with col1:
         with st.container(border=True):
             st.subheader("Dados do cliente")
@@ -77,6 +101,7 @@ if pagina == "Cadastro":
                     st.success("Cliente salvo com sucesso!")
                 else:
                     st.warning("Preencha nome e telefone.")
+
     with col2:
         with st.container(border=True):
             st.subheader("Dados do pet")
@@ -100,122 +125,101 @@ if pagina == "Cadastro":
 
 elif pagina == "Agendamento":
     st.title("Agendamento de Serviços")
-    st.caption(
-        "Selecione o pet, defina data e horário e escolha os serviços desejados."
-    )
-    st.divider()
+
     pets = carregar_linhas(arq_pets)
+
     if not pets:
-        st.info(
-            "Cadastre pelo menos um pet na aba Cadastro antes de realizar um"
-            " agendamento."
-        )
+        st.warning("cadastre pelo menos um pet antes de agendar.")
     else:
-        col1, col2 = st.columns(2, gap="large")
-
-        def calcular_valor_final(valor_base, porte_pet, servicos):
-            if porte_pet == "Pequeno":
-                calc = valor_base * 1.00
-            elif porte_pet == "Médio":
-                calc = valor_base * 1.30
-            elif porte_pet == "Grande":
-                calc = valor_base * 1.60
-            else:
-                calc = valor_base
-            if "Banho" in servicos and "Tosa" in servicos:
-                calc = calc * 0.90
-            return calc
-
-        with col1:
-            with st.container(border=True):
-                st.subheader("Pet e horário")
-                pet = st.selectbox("Escolha o pet:", pets)
-                data = st.date_input("Data do agendamento:")
-                hora = st.time_input("Hora do agendamento:")
-        with col2:
-            with st.container(border=True):
-                st.subheader("Serviços")
-                servicos_e = st.multiselect(
-                    "Serviços estéticos:",
-                    ["Banho", "Tosa", "Cuidados Complementares", "Higiene bocal"],
-                )
-                servicos_v = st.multiselect(
-                    "Serviços veterinários:",
-                    ["Consultas de rotina", "Vacinação"],
-                )
-        servicos_escolhidos = servicos_e + servicos_v
-        porte = pet.split("|")[-1].strip() if pet else ""
-        valor_base_total = (
-            sum(PRECOS_SERVICOS.get(s, 0.0) for s in servicos_escolhidos)
-            if servicos_escolhidos
-            else 0.0
+        pet = st.selectbox("escolha o pet", pets)
+        data = st.date_input("data do agendamento:")
+        hora = st.time_input("hora do agendamento:")
+        servicos_e = st.multiselect(
+            "serviços",
+            ["banho", "tosa"],
         )
-        valor = (
-            calcular_valor_final(valor_base_total, porte, servicos_escolhidos)
-            if servicos_escolhidos
-            else 0.0
+        servicos_v = st.multiselect(
+            "serviços veterinários", ["consultas de rotina", "vacinação"]
         )
-        st.divider()
-        with st.container(border=True):
-            st.subheader("Resumo e confirmação")
-            if servicos_escolhidos:
-                st.write(f"**Porte identificado:** {porte or 'Não informado'}")
-                st.write(
-                    f"**Serviços selecionados:** {', '.join(servicos_escolhidos)}"
-                )
-                if "Banho" in servicos_escolhidos and "Tosa" in servicos_escolhidos:
-                    st.info("Combo Banho + Tosa: 10% de desconto aplicado!")
-                st.success(
-                    f"Valor final: R$ {valor:.2f} — se deseja confirmar o"
-                    " agendamento, clique em Confirmar agendamento."
-                )
+        servicos = servicos_e + servicos_v
+
+        subtotal_servicos = sum(PRECOS_SERVICOS[s] for s in servicos)
+
+        desconto_percentual = 0.10 if "banho" in servicos and "tosa" in servicos else 0
+
+        subtotal, desconto, total = calcular_total(
+            subtotal_servicos, 1, desconto_percentual
+        )
+        st.write(f"Subtotal: R$ {subtotal:.2f}")
+        st.write(f"Desconto: R$ {desconto:.2f}")
+        st.write(f"total dos serviços: R$ {total:.2f}")
+
+        if st.button("salvar agendamento", type="primary"):
+            if not servicos:
+                st.warning("escolha pelo menos um serviço estético ou veterinário.")
             else:
-                st.warning("Escolha pelo menos um serviço estético ou veterinário.")
-            if st.button(
-                "Confirmar agendamento", type="primary", key="btn_confirmar_agend"
-            ):
-                if not servicos_escolhidos:
-                    st.warning(
-                        "Escolha pelo menos um serviço estético ou veterinário"
-                        " antes de salvar."
-                    )
-                else:
-                    st.session_state.agendamentos.append({
-                        "pet": pet,
-                        "data": str(data),
-                        "hora": hora.strftime("%H:%M"),
-                        "servicos": ", ".join(servicos_escolhidos),
-                        "total": round(valor, 2),
-                    })
-                    salvar_csv(ARQUIVO_AGENDAMENTOS, st.session_state.agendamentos)
-                    st.success("Agendamento salvo com sucesso!")
+                st.session_state.agendamentos.append({
+                    "pet": pet,
+                    "servicos": ", ".join(servicos),
+                    "total": round(total, 2),
+                })
+                salvar_csv(ARQUIVO_AGENDAMENTOS, st.session_state.agendamentos)
+                st.success("agendamento salvo com sucesso")
+
     if st.session_state.agendamentos:
-        st.subheader("Agendamentos")
+        st.subheader("agendamentos")
         st.dataframe(st.session_state.agendamentos, use_container_width=True)
 
 elif pagina == "Estoque":
     st.title("Cadastro de Estoque")
-    nome = st.text_input("nome do produto")
-    categoria = st.selectbox(
-        "Categoria", ["Alimento", "Higiene", "Brinquedos"]
-    )
-    preco = st.number_input("preço")
-    estoque = st.number_input("quantidade em estoque")
-    if st.button("salvar produto"):
-        if nome.strip() == "":
-            st.error("nome vazio")
-        elif preco <= 0:
-            st.error("preço vazio")
+
+    aba_novo, aba_reposicao = st.tabs(["novo produto", "repor/editar"])
+
+    with aba_novo:
+        nome = st.text_input("nome do produto")
+        categoria = st.selectbox("Categoria", ["Alimento", "Higiene", "Brinquedos"])
+        preco = st.number_input("preço")
+        estoque = st.number_input("quantidade em estoque")
+
+        if st.button("salvar produto"):
+            if nome.strip() == "":
+                st.error("nome vazio")
+            elif preco <= 0:
+                st.error("preço vazio")
+            elif procurar(nome):
+                st.error("esse produto já existe.")
+            else:
+                novo_produto = {
+                    "nome": nome.strip(),
+                    "categoria": categoria,
+                    "preco": float(preco),
+                    "estoque": int(estoque),
+                }
+                st.session_state.produtos.append(novo_produto)
+                salvar_csv(ARQUIVO_PRODUTOS, st.session_state.produtos)
+                avisar(f"produto '{nome.strip()}' cadastrado")
+                st.rerun()
+    with aba_reposicao:
+        if not st.session_state.produtos:
+            st.info("sem produtos cadastrados")
         else:
-            novo_produto = {
-                "nome": nome.strip(),
-                "categoria": categoria,
-                "preco": float(preco),
-                "estoque": int(estoque),
-            }
-            st.session_state.produtos.append(novo_produto)
-            salvar_csv(ARQUIVO_PRODUTOS, st.session_state.produtos)
-            st.success(f"produto '{nome}' cadastrado")
+            nomes = [p["nome"] for p in st.session_state.produtos]
+            escolha = st.selectbox("produto", nomes, key="sel_repor")
+            p = procurar(escolha)
+
+            st.write(f"Estoque atual: **{p['estoque']}**")
+            qtd_add = st.number_input("quantidade a adicionar", key="qtd_add")
+            novo_preco = st.number_input("Preço (R$)", value=float(p["preco"]), key=f"preco_{escolha}")
+
+            if st.button("atualizar produto", key="btn_repor"):
+                p["estoque"] += int(qtd_add)
+                p["preco"] = float(novo_preco)
+                salvar_csv(ARQUIVO_PRODUTOS, st.session_state.produtos)
+                avisar(f"'{escolha}' atualizado. Estoque: {p['estoque']}")
+                st.rerun()
+            
+
+
     st.subheader("produtos em estoque")
     if len(st.session_state.produtos) > 0:
         st.dataframe(st.session_state.produtos, use_container_width=True)
@@ -316,41 +320,43 @@ elif pagina == "Produtos":
                             st.session_state.carrinho_produtos = []
                             st.rerun()
 
+
 elif pagina == "Relatório":
-    st.title("relatório ")
+    st.title("relatório")
     st.divider()
+
     vendas = st.session_state.vendas
     agendamentos = st.session_state.agendamentos
-    faturamento_produtos = sum(venda["total"] for venda in vendas)
-    faturamento_servicos = sum(agendamento["total"] for agendamento in agendamentos)
-    faturamento_total = faturamento_produtos + faturamento_servicos
-    quantidade_vendas = len(vendas)
-    quantidade_agendamentos = len(agendamentos)
+
+    fat_produtos = sum(v["total"] for v in vendas)
+    fat_servicos = sum(a["total"] for a in agendamentos)
+    fat_total = fat_produtos + fat_servicos
+
     col1, col2, col3 = st.columns(3)
-    with col1:
-        st.metric("faturamento total", f"R$ {faturamento_total:.2f}")
-    with col2:
-        st.metric("vendas de produtos", quantidade_vendas)
-    with col3:
-        st.metric("agendamentos", quantidade_agendamentos)
+    col1.metric("faturamento total", f"R$ {fat_total:.2f}")
+    col2.metric("vendas de produtos", len(vendas))
+    col3.metric("agendamentos", len(agendamentos))
+
     st.divider()
     st.subheader("faturamento por categoria")
     col1, col2 = st.columns(2)
-    with col1:
-        st.metric("produtos", f"R$ {faturamento_produtos:.2f}")
-    with col2:
-        st.metric("serviços", f"R$ {faturamento_servicos:.2f}")
+    col1.metric("produtos", f"R$ {fat_produtos:.2f}")
+    col2.metric("serviços", f"R$ {fat_servicos:.2f}")
+
+    baixo = [p["nome"] for p in st.session_state.produtos if p["estoque"] <= 5]
+    if baixo:
+        st.warning("estoque baixo: " + ", ".join(baixo))
+
     st.divider()
     st.subheader("histórico de vendas")
     if vendas:
         st.dataframe(vendas, use_container_width=True)
     else:
         st.info("sem vendas")
+
     st.divider()
-    st.subheader("historico de agendamentos")
+    st.subheader("histórico de agendamentos")
     if agendamentos:
         st.dataframe(agendamentos, use_container_width=True)
     else:
-        st.info("Nenhum agendamento registrado.")
-    st.divider()
-    st.success(f"Faturamento geral do petshop: R$ {faturamento_total:.2f}")
+        st.info("nenhum agendamento registrado")

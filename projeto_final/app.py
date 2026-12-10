@@ -21,8 +21,14 @@ def carregar_linhas(caminho):
 
 
 def carregar_csv(caminho):
-    if os.path.exists(caminho):
-        return pd.read_csv(caminho).to_dict(orient="records")
+  if not os.path.exists(caminho) or os.path.getsize(caminho) == 0:
+    return []
+  try:
+    df = pd.read_csv(caminho)
+    if df.empty:
+      return []
+    return df.to_dict(orient="records")
+  except pd.errors.EmptyDataError:
     return []
 
 
@@ -43,6 +49,19 @@ def calcular_total(preco, quantidade, percentual_desconto=0):
     desconto = subtotal * percentual_desconto
     total = subtotal - desconto
     return subtotal, desconto, total
+
+def procurar(nome):
+    for p in st.session_state.produtos:
+        if p["nome"].strip().lower() == nome.strip().lower():
+            return p
+    return None
+
+def avisar(msg):
+    st.session_state.aviso = msg
+
+def mostraraviso():
+    if "aviso" in st.session_state:
+        st.success(st.session_state.pop("aviso"))
 
 
 PRECOS_SERVICOS = {
@@ -195,27 +214,54 @@ elif pagina == "Agendamento":
 
 elif pagina == "Estoque":
     st.title("Cadastro de Estoque")
-    nome = st.text_input("nome do produto")
-    categoria = st.selectbox(
-        "Categoria", ["Alimento", "Higiene", "Brinquedos"]
-    )
-    preco = st.number_input("preço")
-    estoque = st.number_input("quantidade em estoque")
-    if st.button("salvar produto"):
-        if nome.strip() == "":
-            st.error("nome vazio")
-        elif preco <= 0:
-            st.error("preço vazio")
+
+    aba_novo, aba_reposicao = st.tabs(["novo produto", "repor/editar"])
+
+    with aba_novo:
+        nome = st.text_input("nome do produto")
+        categoria = st.selectbox("Categoria", ["Alimento", "Higiene", "Brinquedos"])
+        preco = st.number_input("preço")
+        estoque = st.number_input("quantidade em estoque")
+
+        if st.button("salvar produto"):
+            if nome.strip() == "":
+                st.error("nome vazio")
+            elif preco <= 0:
+                st.error("preço vazio")
+            elif procurar(nome):
+                st.error("esse produto já existe.")
+            else:
+                novo_produto = {
+                    "nome": nome.strip(),
+                    "categoria": categoria,
+                    "preco": float(preco),
+                    "estoque": int(estoque),
+                }
+                st.session_state.produtos.append(novo_produto)
+                salvar_csv(ARQUIVO_PRODUTOS, st.session_state.produtos)
+                avisar(f"produto '{nome.strip()}' cadastrado")
+                st.rerun()
+    with aba_reposicao:
+        if not st.session_state.produtos:
+            st.info("sem produtos cadastrados")
         else:
-            novo_produto = {
-                "nome": nome.strip(),
-                "categoria": categoria,
-                "preco": float(preco),
-                "estoque": int(estoque),
-            }
-            st.session_state.produtos.append(novo_produto)
-            salvar_csv(ARQUIVO_PRODUTOS, st.session_state.produtos)
-            st.success(f"produto '{nome}' cadastrado")
+            nomes = [p["nome"] for p in st.session_state.produtos]
+            escolha = st.selectbox("produto", nomes, key="sel_repor")
+            p = procurar(escolha)
+
+            st.write(f"Estoque atual: {p['estoque']}")
+            qtd_add = st.number_input("quantidade a adicionar", key="qtd_add")
+            novo_preco = st.number_input("Preço (R$)", value=float(p["preco"]), key=f"preco_{escolha}")
+
+            if st.button("atualizar produto", key="btn_repor"):
+                p["estoque"] += int(qtd_add)
+                p["preco"] = float(novo_preco)
+                salvar_csv(ARQUIVO_PRODUTOS, st.session_state.produtos)
+                avisar(f"'{escolha}' atualizado. Estoque: {p['estoque']}")
+                st.rerun()
+            
+
+
     st.subheader("produtos em estoque")
     if len(st.session_state.produtos) > 0:
         st.dataframe(st.session_state.produtos, use_container_width=True)
@@ -317,40 +363,41 @@ elif pagina == "Produtos":
                             st.rerun()
 
 elif pagina == "Relatório":
-    st.title("relatório ")
+    st.title("relatório")
     st.divider()
+
     vendas = st.session_state.vendas
     agendamentos = st.session_state.agendamentos
-    faturamento_produtos = sum(venda["total"] for venda in vendas)
-    faturamento_servicos = sum(agendamento["total"] for agendamento in agendamentos)
-    faturamento_total = faturamento_produtos + faturamento_servicos
-    quantidade_vendas = len(vendas)
-    quantidade_agendamentos = len(agendamentos)
+
+    fat_produtos = sum(v["total"] for v in vendas)
+    fat_servicos = sum(a["total"] for a in agendamentos)
+    fat_total = fat_produtos + fat_servicos
+
     col1, col2, col3 = st.columns(3)
-    with col1:
-        st.metric("faturamento total", f"R$ {faturamento_total:.2f}")
-    with col2:
-        st.metric("vendas de produtos", quantidade_vendas)
-    with col3:
-        st.metric("agendamentos", quantidade_agendamentos)
+    col1.metric("faturamento total", f"R$ {fat_total:.2f}")
+    col2.metric("vendas de produtos", len(vendas))
+    col3.metric("agendamentos", len(agendamentos))
+
     st.divider()
     st.subheader("faturamento por categoria")
     col1, col2 = st.columns(2)
-    with col1:
-        st.metric("produtos", f"R$ {faturamento_produtos:.2f}")
-    with col2:
-        st.metric("serviços", f"R$ {faturamento_servicos:.2f}")
+    col1.metric("produtos", f"R$ {fat_produtos:.2f}")
+    col2.metric("serviços", f"R$ {fat_servicos:.2f}")
+
+    baixo = [p["nome"] for p in st.session_state.produtos if p["estoque"] <= 5]
+    if baixo:
+        st.warning("estoque baixo: " + ", ".join(baixo))
+
     st.divider()
     st.subheader("histórico de vendas")
     if vendas:
         st.dataframe(vendas, use_container_width=True)
     else:
         st.info("sem vendas")
+
     st.divider()
-    st.subheader("historico de agendamentos")
+    st.subheader("histórico de agendamentos")
     if agendamentos:
         st.dataframe(agendamentos, use_container_width=True)
     else:
-        st.info("Nenhum agendamento registrado.")
-    st.divider()
-    st.success(f"Faturamento geral do petshop: R$ {faturamento_total:.2f}")
+        st.info("nenhum agendamento registrado")
